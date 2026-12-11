@@ -1,4 +1,4 @@
-name: Build Rubika Plus Login Preview
+name: Build Rubika Plus Offline Edition
 
 on:
   push:
@@ -53,7 +53,7 @@ jobs:
               entries=[(i,src.read(i.filename)) for i in src.infolist()]
           with zipfile.ZipFile("patched-unsigned.apk","w",zipfile.ZIP_DEFLATED) as dst:
               for info,data in entries:
-                  if info.filename=="res/drawable-hdpi-v4/bg_login.jpg": data=open("bg_login.jpg","rb").read()
+                  if info.filename=="res/drawable-hdpi/bg_login.jpg": data=open("bg_login.jpg","rb").read()
                   if info.filename.startswith("META-INF/") and (info.filename.upper().endswith((".RSA",".DSA",".EC",".SF")) or info.filename.upper()=="META-INF/MANIFEST.MF"): continue
                   dst.writestr(info,data)
           PY
