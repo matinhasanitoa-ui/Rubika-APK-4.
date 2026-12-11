@@ -16,8 +16,10 @@ jobs:
       - name: Download original APK release
         run: |
           curl -L --fail --retry 3 \
-            "https://github.com/matinhasanitoa-ui/Rubika-APK-4./releases/download/v1.0/Rubika-Plus-Legendary-4.2.1.apk" \
+            -H "Accept: application/octet-stream" \
+            "https://api.github.com/repos/matinhasanitoa-ui/Rubika-APK-4./releases/assets/832884831" \
             -o original.apk
+          test "$(stat -c%s original.apk)" -gt 80000000
 
       - name: Create redesigned login background and patch APK
         run: |
@@ -61,16 +63,14 @@ jobs:
       - name: Sign preview APK with a temporary test key
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq openjdk-17-jdk
+          sudo apt-get install -y -qq openjdk-17-jdk apksigner
           keytool -genkeypair -keystore preview.jks -storepass preview123 -keypass preview123 \
             -alias preview -keyalg RSA -keysize 2048 -validity 3650 \
             -dname "CN=Rubika Plus UI Preview, OU=Preview, O=Forugh Studio, L=Tehran, C=IR"
-          curl -L --fail -o build-tools.zip "https://dl.google.com/android/repository/build-tools_r35-linux.zip"
-          mkdir android-tools && unzip -q build-tools.zip -d android-tools
-          APKSIGNER=$(find android-tools -type f -name apksigner | head -1)
-          chmod +x "$APKSIGNER"
+          APKSIGNER=$(command -v apksigner)
           "$APKSIGNER" sign --ks preview.jks --ks-key-alias preview --ks-pass pass:preview123 --key-pass pass:preview123 --out RubikaPlus-Login-Redesign.apk patched-unsigned.apk
           "$APKSIGNER" verify --verbose RubikaPlus-Login-Redesign.apk
+          sha256sum RubikaPlus-Login-Redesign.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
