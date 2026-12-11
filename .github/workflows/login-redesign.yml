@@ -1,0 +1,80 @@
+name: Build Rubika Plus Login Preview
+
+on:
+  push:
+    paths:
+      - .github/workflows/login-redesign.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download original APK release
+        run: |
+          curl -L --fail --retry 3 \
+            "https://github.com/matinhasanitoa-ui/Rubika-APK-4./releases/download/v1.0/Rubika-Plus-Legendary-4.2.1.apk" \
+            -o original.apk
+
+      - name: Create redesigned login background and patch APK
+        run: |
+          python -m pip install --quiet pillow
+          cat > patch.py <<'PY'
+          from PIL import Image, ImageDraw, ImageFilter
+          import math, zipfile
+          W,H=1080,803
+          im=Image.new("RGB",(W,H)); px=im.load()
+          for y in range(H):
+              for x in range(W):
+                  nx,ny=x/W,y/H
+                  a=math.exp(-(((nx-.12)/.48)**2+((ny-.08)/.55)**2)*2.2)
+                  b=math.exp(-(((nx-.88)/.42)**2+((ny-.92)/.48)**2)*2.0)
+                  c=math.exp(-(((nx-.52)/.55)**2+((ny-.50)/.62)**2)*2.5)
+                  px[x,y]=(int(3+28*a+32*b+8*c),int(7+20*a+8*b+12*c),int(28+115*a+160*b+70*c))
+          ov=Image.new("RGBA",(W,H),(0,0,0,0)); d=ImageDraw.Draw(ov)
+          for i in range(7):
+              pts=[(x,int(95+i*22+125*math.sin(x/W*math.pi*1.25+i*.38)+40*math.sin(x/W*math.pi*2.2))) for x in range(-80,W+100,12)]
+              d.line(pts,fill=(20,105,255,25+i*3),width=26-i*2)
+          for i in range(6):
+              pts=[(x,int(730-i*18-115*math.sin(x/W*math.pi*1.15+i*.34))) for x in range(-80,W+100,12)]
+              d.line(pts,fill=(135,35,255,24+i*3),width=23-i*2)
+          d.rounded_rectangle((790,115,1015,285),radius=38,outline=(35,125,255,45),width=3,fill=(15,55,150,16))
+          d.rounded_rectangle((75,555,330,735),radius=42,outline=(40,120,255,38),width=3,fill=(15,55,150,14))
+          for cx,cy in [(850,200),(900,200),(950,200),(140,645),(195,645),(250,645)]:
+              d.ellipse((cx-9,cy-9,cx+9,cy+9),fill=(30,110,255,60))
+          im=Image.alpha_composite(im.convert("RGBA"),ov.filter(ImageFilter.GaussianBlur(1.5))).convert("RGB")
+          im.save("bg_login.jpg",quality=88,optimize=True)
+          with zipfile.ZipFile("original.apk") as src:
+              entries=[(i,src.read(i.filename)) for i in src.infolist()]
+          with zipfile.ZipFile("patched-unsigned.apk","w",zipfile.ZIP_DEFLATED) as dst:
+              for info,data in entries:
+                  if info.filename=="res/drawable-hdpi-v4/bg_login.jpg": data=open("bg_login.jpg","rb").read()
+                  if info.filename.startswith("META-INF/") and (info.filename.upper().endswith((".RSA",".DSA",".EC",".SF")) or info.filename.upper()=="META-INF/MANIFEST.MF"): continue
+                  dst.writestr(info,data)
+          PY
+          python patch.py
+          test -s patched-unsigned.apk
+
+      - name: Sign preview APK with a temporary test key
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openjdk-17-jdk
+          keytool -genkeypair -keystore preview.jks -storepass preview123 -keypass preview123 \
+            -alias preview -keyalg RSA -keysize 2048 -validity 3650 \
+            -dname "CN=Rubika Plus UI Preview, OU=Preview, O=Forugh Studio, L=Tehran, C=IR"
+          curl -L --fail -o build-tools.zip "https://dl.google.com/android/repository/build-tools_r35-linux.zip"
+          mkdir android-tools && unzip -q build-tools.zip -d android-tools
+          APKSIGNER=$(find android-tools -type f -name apksigner | head -1)
+          chmod +x "$APKSIGNER"
+          "$APKSIGNER" sign --ks preview.jks --ks-key-alias preview --ks-pass pass:preview123 --key-pass pass:preview123 --out RubikaPlus-Login-Redesign.apk patched-unsigned.apk
+          "$APKSIGNER" verify --verbose RubikaPlus-Login-Redesign.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RubikaPlus-Login-Redesign
+          path: RubikaPlus-Login-Redesign.apk
+          retention-days: 14
