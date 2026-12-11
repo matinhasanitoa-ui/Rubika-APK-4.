@@ -26,7 +26,7 @@ jobs:
           python -m pip install --quiet pillow
           cat > patch.py <<'PY'
           from PIL import Image, ImageDraw, ImageFilter
-          import math, zipfile
+          import math, zipfile, hashlib
           W,H=1080,803
           im=Image.new("RGB",(W,H)); px=im.load()
           for y in range(H):
@@ -50,12 +50,23 @@ jobs:
           im=Image.alpha_composite(im.convert("RGBA"),ov.filter(ImageFilter.GaussianBlur(1.5))).convert("RGB")
           im.save("bg_login.jpg",quality=88,optimize=True)
           with zipfile.ZipFile("original.apk") as src:
+              names=src.namelist()
+              target="res/drawable-hdpi/bg_login.jpg"
+              if target not in names:
+                  raise SystemExit("Expected login image resource was not found; refusing to build.")
+              old=src.read(target)
+              new=open("bg_login.jpg","rb").read()
+              if hashlib.sha256(old).digest()==hashlib.sha256(new).digest():
+                  raise SystemExit("Login image patch did not change the resource.")
               entries=[(i,src.read(i.filename)) for i in src.infolist()]
           with zipfile.ZipFile("patched-unsigned.apk","w",zipfile.ZIP_DEFLATED) as dst:
               for info,data in entries:
-                  if info.filename=="res/drawable-hdpi/bg_login.jpg": data=open("bg_login.jpg","rb").read()
+                  if info.filename==target: data=new
                   if info.filename.startswith("META-INF/") and (info.filename.upper().endswith((".RSA",".DSA",".EC",".SF")) or info.filename.upper()=="META-INF/MANIFEST.MF"): continue
                   dst.writestr(info,data)
+          with zipfile.ZipFile("patched-unsigned.apk") as check:
+              assert hashlib.sha256(check.read(target)).digest()==hashlib.sha256(new).digest()
+          print("Verified changed resource:",target)
           PY
           python patch.py
           test -s patched-unsigned.apk
@@ -67,14 +78,13 @@ jobs:
           keytool -genkeypair -keystore preview.jks -storepass preview123 -keypass preview123 \
             -alias preview -keyalg RSA -keysize 2048 -validity 3650 \
             -dname "CN=Rubika Plus UI Preview, OU=Preview, O=Forugh Studio, L=Tehran, C=IR"
-          APKSIGNER=$(command -v apksigner)
-          "$APKSIGNER" sign --ks preview.jks --ks-key-alias preview --ks-pass pass:preview123 --key-pass pass:preview123 --out RubikaPlus-Login-Redesign.apk patched-unsigned.apk
-          "$APKSIGNER" verify --verbose RubikaPlus-Login-Redesign.apk
-          sha256sum RubikaPlus-Login-Redesign.apk
+          apksigner sign --ks preview.jks --ks-key-alias preview --ks-pass pass:preview123 --key-pass pass:preview123 --out RubikaPlus-Offline-Preview.apk patched-unsigned.apk
+          apksigner verify --verbose RubikaPlus-Offline-Preview.apk
+          sha256sum RubikaPlus-Offline-Preview.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RubikaPlus-Login-Redesign
-          path: RubikaPlus-Login-Redesign.apk
+          name: RubikaPlus-Offline-Preview
+          path: RubikaPlus-Offline-Preview.apk
           retention-days: 14
